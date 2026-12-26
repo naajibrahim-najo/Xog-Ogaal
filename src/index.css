@@ -1,0 +1,9 @@
+/* Global reset. App.css controls the application appearance. */
+html, body, #root {
+  width: 100%;
+  min-height: 100%;
+  margin: 0;
+}
+body { min-width: 320px; }
+#root { min-height: 100vh; }
+*, *::before, *::after { box-sizing: border-box; }
