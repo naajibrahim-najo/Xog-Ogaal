@@ -266,9 +266,17 @@ function App() {
     fetch("/api/status").then(r => r.json())
       .then(data => setAiAvailable(data.available === true)).catch(() => setAiAvailable(false));
   }, []);
-  useEffect(() => {
-    if (page !== "Calculation") { setPreviousPhoto(""); setCurrentPhoto(""); }
-  }, [page]);
+
+  // Nadiifi sawirrada marka laga baxo bogga Calculation
+  const [lastPage, setLastPage] = useState(page);
+  if (page !== lastPage) {
+    setLastPage(page);
+    if (page !== "Calculation") {
+      setPreviousPhoto("");
+      setCurrentPhoto("");
+    }
+  }
+
   const [messages, setMessages] = useState(() =>
     JSON.parse(profileStorage.getItem("xogMessages") || "[]")
   );
@@ -299,10 +307,6 @@ function App() {
   }, [messages]);
 
   // Wadarta isticmaalka iyo kharashka
-  const dailyUsage = appliances.reduce((total, item) => {
-    return total + dailyKwh(item);
-  }, 0);
-
   const monthlyUsage = appliances.reduce((sum, a) => sum + monthlyKwh(a), 0);
   const monthlyBill = monthlyUsage * Number(price);
 
@@ -942,7 +946,7 @@ function Metric({ label, value }) {
  * La-talin, taariikh, falanqayn iyo qorshaha kaydinta.
  */
 function ReportCenter({ initialTab = 0, language, appliances, price, meterLogs, setMeterLogs,
-  messages, question, setQuestion, sendMessage, exportCSV, getAIAnswer, setMessages, chatProps }) {
+  exportCSV, getAIAnswer, setMessages, chatProps }) {
   const L = (en, so) => language === "so" ? so : en;
   const [tab, setTab] = useState(initialTab);
   const [monthly, setMonthly] = useState(() => {
@@ -1482,21 +1486,46 @@ function readMeterDigits(image, slot, isCurrent = () => true) {
 
 function MeterPhotoReader({ title, image, upload, value, setValue, language, slot }) {
   const L = (en, so) => language === "so" ? so : en;
-  const [status, setStatus] = useState("");
+  const [outcome, setOutcome] = useState({ image: null, attempt: 0, slot: null, status: "" });
   const [attempt, setAttempt] = useState(0);
   const requestId = useRef(0);
+
+  const isCurrent =
+    outcome.image === image && outcome.attempt === attempt && outcome.slot === slot;
+  const status = !image ? "" : isCurrent ? outcome.status : "reading";
+
   useEffect(() => {
+    if (!image) return;
+
     const id = ++requestId.current;
-    if (!image) { setStatus(""); return; }
+    let cancelled = false;
+    const isActive = () => !cancelled && id === requestId.current;
+    const finish = (status) => setOutcome({ image, attempt, slot, status });
+
     setValue("");
-    setStatus("reading");
-    readMeterDigits(image, slot, () => id === requestId.current).then(result => {
-      if (id !== requestId.current) return;
-      if (result) { setValue(result.value); setStatus("found"); }
-      else setStatus("uncertain");
-    }).catch(() => { if (id === requestId.current) setStatus("error"); });
-    return () => { requestId.current++; };
+    readMeterDigits(image, slot, isActive)
+      .then(result => {
+        if (!isActive()) return;
+        if (result) {
+          setValue(result.value);
+          finish("found");
+        } else {
+          finish("uncertain");
+        }
+      })
+      .catch(() => {
+        if (isActive()) finish("error");
+      });
+
+    return () => { cancelled = true; };
   }, [image, setValue, attempt, slot]);
+
+  const editValue = (e) => {
+    requestId.current++;
+    setOutcome({ image, attempt, slot, status: "" });
+    setValue(e.target.value);
+  };
+
   return <div className="photo-upload">
     <h4>{title}</h4>
     <PhotoUpload title={L("Select image", "Dooro sawir")} image={image}
@@ -1515,7 +1544,7 @@ function MeterPhotoReader({ title, image, upload, value, setValue, language, slo
     </div>}
     <label>{L("Reading (kWh)", "Akhriska (kWh)")}
       <input type="number" min="0" step="any" placeholder="0.0" value={value}
-        onChange={e => { requestId.current++; setStatus(""); setValue(e.target.value); }} />
+        onChange={editValue} />
     </label>
   </div>;
 }
